@@ -96,7 +96,48 @@ export class DailySessionsService {
     return { data: list };
   }
 
+  private getTodayYmd(): string {
+    // Ethiopia local time (UTC+3)
+    const nowEt = new Date(Date.now() + 3 * 60 * 60 * 1000);
+    return dateToYmdUtc(nowEt);
+  }
+
+  private checkClosingWindow(session: { date: Date; endDate: Date | null }): string | null {
+    const endYmd = dateToYmdUtc(session.endDate || session.date);
+    const todayYmd = this.getTodayYmd();
+    if (todayYmd < endYmd) {
+      return `This 2-day session cannot be closed until ${endYmd}. You can save a draft instead.`;
+    }
+    return null;
+  }
+
+  async autoCloseOverdueSessions(branchId?: string): Promise<void> {
+    const todayYmd = this.getTodayYmd();
+    const overdue = await prisma.dailySession.findMany({
+      where: {
+        ...(branchId ? { branchId } : {}),
+        status: { in: ['OPEN', 'CLOSE_PENDING'] },
+      },
+      select: { id: true, date: true, endDate: true, notes: true },
+    });
+
+    for (const s of overdue) {
+      const endYmd = dateToYmdUtc(s.endDate || s.date);
+      if (endYmd < todayYmd) {
+        const autoNote = s.notes
+          ? `${s.notes}\nAuto-closed by system at end of 2-day window`
+          : 'Auto-closed by system at end of 2-day window';
+        await this.finalizeDailySession(
+          s.id,
+          { notes: autoNote, leftoverRecords: [] },
+          ''
+        );
+      }
+    }
+  }
+
   async getOrCreateSessionForDate(branchId: string, dateStr: string): ServiceResult {
+    await this.autoCloseOverdueSessions(branchId);
     const parts = parseYmd(dateStr);
     if (!parts) {
       return { error: 'Invalid date format (YYYY-MM-DD)', status: 400 };
@@ -971,6 +1012,10 @@ export class DailySessionsService {
     if (session.status === 'CLOSED' || session.status === 'CLOSE_PENDING') {
       return { error: `Session is already ${session.status === 'CLOSED' ? 'CLOSED' : 'submitted for closure'}. Cashiers cannot edit closed sessions.`, status: 400 };
     }
+    const windowErr = this.checkClosingWindow(session);
+    if (windowErr) {
+      return { error: windowErr, status: 400 };
+    }
 
     if (Array.isArray(leftoverRecords) && leftoverRecords.length > 0) {
       const stockErr = await this.checkLeftoverStockLimits(session, leftoverRecords);
@@ -1089,6 +1134,10 @@ export class DailySessionsService {
     }
     if (session.status === 'CLOSED') {
       return { error: 'Session already closed', status: 400 };
+    }
+    const windowErr = this.checkClosingWindow(session);
+    if (windowErr) {
+      return { error: windowErr, status: 400 };
     }
 
     // Process expenses if provided
