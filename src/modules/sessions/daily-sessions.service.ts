@@ -158,21 +158,6 @@ export class DailySessionsService {
         },
       });
       session = createdSession;
-
-      const carryRows = (previousClosed?.leftoverRecords ?? [])
-        .filter((r) => r.quantityRemaining > 0)
-        .map((r) => ({
-          sessionId: createdSession.id,
-          productId: r.productId,
-          quantityRemaining: r.quantityRemaining,
-        }));
-
-      if (carryRows.length > 0) {
-        await prisma.leftoverRecord.createMany({
-          data: carryRows,
-          skipDuplicates: true,
-        });
-      }
     }
 
     return { data: session };
@@ -567,21 +552,6 @@ export class DailySessionsService {
           openingCashFloat: openingFloatVal,
         },
       });
-
-      const carryRows = (previousClosed?.leftoverRecords ?? [])
-        .filter((r) => r.quantityRemaining > 0)
-        .map((r) => ({
-          sessionId: session.id,
-          productId: r.productId,
-          quantityRemaining: r.quantityRemaining,
-        }));
-
-      if (carryRows.length > 0) {
-        await prisma.leftoverRecord.createMany({
-          data: carryRows,
-          skipDuplicates: true,
-        });
-      }
 
       return { data: session };
     } catch (e) {
