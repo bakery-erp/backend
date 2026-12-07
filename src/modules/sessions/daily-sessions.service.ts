@@ -128,11 +128,13 @@ export class DailySessionsService {
         const autoNote = s.notes
           ? `${s.notes}\nAuto-closed by system at end of 2-day window`
           : 'Auto-closed by system at end of 2-day window';
-        await this.finalizeDailySession(
-          s.id,
-          { notes: autoNote, leftoverRecords: [] },
-          ''
-        );
+        await prisma.dailySession.update({
+          where: { id: s.id },
+          data: {
+            status: 'CLOSED',
+            notes: autoNote,
+          },
+        });
       }
     }
   }
