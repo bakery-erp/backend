@@ -61,6 +61,7 @@ export class DailySessionsService {
     limit?: number;
   }): ServiceResult {
     const { branchId, from, to, status, page, limit } = params;
+    await this.autoCloseOverdueSessions(branchId || undefined);
     const where: any = {};
     if (branchId) where.branchId = branchId;
     if (status) where.status = status;
@@ -1538,6 +1539,7 @@ export class DailySessionsService {
     if (!branchId) {
       return { error: 'branchId required', status: 400 };
     }
+    await this.autoCloseOverdueSessions(branchId);
     const session = await prisma.dailySession.findFirst({
       where: {
         branchId,
