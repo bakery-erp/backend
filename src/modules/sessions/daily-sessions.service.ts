@@ -1542,7 +1542,7 @@ export class DailySessionsService {
       return { error: 'branchId required', status: 400 };
     }
     await this.autoCloseOverdueSessions(branchId);
-    const session = await prisma.dailySession.findFirst({
+    let session = await prisma.dailySession.findFirst({
       where: {
         branchId,
         status: { in: ['OPEN', 'CLOSE_PENDING'] },
@@ -1553,6 +1553,18 @@ export class DailySessionsService {
       },
       orderBy: { date: 'desc' },
     });
+    if (!session) {
+      const created = await this.getOrCreateSessionForDate(branchId, this.getTodayYmd());
+      if (created.data) {
+        session = await prisma.dailySession.findUnique({
+          where: { id: created.data.id },
+          include: {
+            leftoverRecords: { include: { product: true } },
+            _count: { select: { sales: true } },
+          },
+        });
+      }
+    }
     return { data: session };
   }
 
