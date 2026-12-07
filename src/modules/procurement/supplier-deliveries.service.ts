@@ -127,8 +127,11 @@ export class SupplierDeliveriesService {
   }
 
   async createSupplierDelivery(body: Record<string, unknown>, userId: string): ServiceResult {
-    const { supplierId, isPaid, sessionId, items, paymentSource, amountPaidNow, notes } = body;
-    const finalPaymentSource = (paymentSource === 'OWNER' ? 'OWNER' : 'DAILY_CASH') as any;
+    const { supplierId, isPaid, sessionId, items, paymentSource, amountPaidNow, notes, dailyCashAmount, ownerAmount } = body;
+    const isBoth = paymentSource === 'BOTH';
+    const dcAmt = Number(dailyCashAmount) || 0;
+    const owAmt = Number(ownerAmount) || 0;
+    const finalPaymentSource = (paymentSource === 'OWNER' ? 'OWNER' : (isBoth && dcAmt <= 0 ? 'OWNER' : 'DAILY_CASH')) as any;
 
     if (!supplierId) {
       return { error: 'supplierId is required', status: 400 };
@@ -472,16 +475,42 @@ export class SupplierDeliveriesService {
     const isNowPaid = totalCost > 0 && newPaidAmount >= totalCost - 0.001;
     const newStatus: 'PENDING' | 'PARTIAL' | 'PAID' = isNowPaid ? 'PAID' : (newPaidAmount > 0 ? 'PARTIAL' : 'PENDING');
     const paySource = (body.paymentSource === 'OWNER' ? 'OWNER' : 'DAILY_CASH') as any;
+    const isBoth = body.paymentSource === 'BOTH';
+    const dcAmt = Math.max(0, Number((body as any).dailyCashAmount) || 0);
+    const owAmt = Math.max(0, Number((body as any).ownerAmount) || 0);
 
     const result = await prisma.$transaction(async (tx) => {
-      await tx.supplierDeliveryPayment.create({
-        data: {
-          deliveryId,
-          amount: actualPayAmount,
-          paymentSource: paySource,
-          notes: body.notes?.trim() || null,
-        },
-      });
+      if (isBoth && (dcAmt > 0 || owAmt > 0)) {
+        if (dcAmt > 0) {
+          await tx.supplierDeliveryPayment.create({
+            data: {
+              deliveryId,
+              amount: Math.min(actualPayAmount, dcAmt),
+              paymentSource: 'DAILY_CASH',
+              notes: body.notes?.trim() ? `${body.notes.trim()} (Daily Cash split)` : 'Split payment (Daily Cash)',
+            },
+          });
+        }
+        if (owAmt > 0) {
+          await tx.supplierDeliveryPayment.create({
+            data: {
+              deliveryId,
+              amount: Math.min(actualPayAmount, owAmt),
+              paymentSource: 'OWNER',
+              notes: body.notes?.trim() ? `${body.notes.trim()} (Owner split)` : 'Split payment (Owner)',
+            },
+          });
+        }
+      } else {
+        await tx.supplierDeliveryPayment.create({
+          data: {
+            deliveryId,
+            amount: actualPayAmount,
+            paymentSource: paySource,
+            notes: body.notes?.trim() || null,
+          },
+        });
+      }
 
       return tx.supplierDelivery.update({
         where: { id: deliveryId },
